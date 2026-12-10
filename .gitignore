@@ -212,3 +212,6 @@ GitHub.sublime-settings
 # The original's map files are never part of this package: only what is derived from them.
 *.MP
 *.mp
+
+# tools/locate: the real land, from civ1-earth-generator
+tools/locate/land.bin

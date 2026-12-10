@@ -1,11 +1,23 @@
-import EarthMap, { Coordinates } from './EarthMap';
+import EarthMap, { Coordinates, playedSquares } from './EarthMap';
+import EarthStartPlace, {
+  earthMapKey,
+} from '@civ-clone/core-world-generator/EarthStartPlace';
+import {
+  EarthStartPlaceRegistry,
+  instance as earthStartPlaceRegistryInstance,
+} from '@civ-clone/core-world-generator/EarthStartPlaceRegistry';
 import Civilization from '@civ-clone/core-civilization/Civilization';
+import { createTopology } from '@civ-clone/core-world/topologies';
+import { locateOnMap } from './lib/earthLocation';
 
-/**
- * Where `CivilizationType` starts on `map` (`Earth#map()`, the map a game is played on): the map's own start for it,
- *  or `null` when it has none. A civilization that extends one of Civilization II's tribes starts where that tribe does.
- */
-export const startTileOn = (
+/** How far from its place a start by place is looked for, in steps on the map's grid. */
+export const reach = 6;
+
+/** How far from every other start a start by place is kept, in steps, if it can be: then less, but never on one. */
+export const spacings = [4, 3, 2, 1];
+
+/** The map's own start for `CivilizationType`: its own, or that of the tribe it extends. */
+const ownStart = (
   map: EarthMap,
   CivilizationType: typeof Civilization
 ): Coordinates | null => {
@@ -16,12 +28,163 @@ export const startTileOn = (
         CivilizationType.prototype instanceof TribeType
     ) ?? [];
 
-  // A copy: the map's own is every game's.
   return coordinates === undefined ? null : { ...coordinates };
 };
 
-/** Every start on `map`, whoever's. */
-export const startTilesOn = (map: EarthMap): Coordinates[] =>
-  map.startTiles.map(([, coordinates]) => ({ ...coordinates }));
+/** The places registered for civilizations the map has no start for, the last registered for each, in order. */
+const placesOn = (
+  map: EarthMap,
+  earthStartPlaces: EarthStartPlaceRegistry
+): EarthStartPlace[] => {
+  const seen = new Set<typeof Civilization>();
+
+  return earthStartPlaces
+    .entries()
+    .reverse()
+    .filter((place) => {
+      const CivilizationType = place.civilizationType();
+
+      if (
+        seen.has(CivilizationType) ||
+        ownStart(map, CivilizationType) !== null
+      ) {
+        return false;
+      }
+
+      seen.add(CivilizationType);
+
+      return true;
+    })
+    .reverse();
+};
+
+/**
+ * Where `place` puts a start on `map`: its override for the map, or the land nearest it (`lib/earthLocation`), not
+ *  Glacier or a polar row, within 6 steps, at least 4 steps from every start in `others`, then 3, 2 or 1: nearest first, then the shortest distance, then
+ *  the grid's order. No random number is drawn. `null` when there's no land free within reach.
+ */
+const startByPlace = (
+  map: EarthMap,
+  place: EarthStartPlace,
+  others: Coordinates[]
+): Coordinates | null => {
+  const override = place.override(
+    earthMapKey('staggered-iso', 'earth', map.width, map.height)
+  );
+
+  if (override !== null) {
+    if (
+      !Number.isInteger(override.x) ||
+      !Number.isInteger(override.y) ||
+      override.x < 0 ||
+      override.x >= map.width ||
+      override.y < 0 ||
+      override.y >= map.height
+    ) {
+      throw new RangeError(
+        `startTileOn: ${place.civilizationType().name}'s start (${
+          override.x
+        }, ${override.y}) is off the ${map.width} x ${map.height} map.`
+      );
+    }
+
+    return override;
+  }
+
+  const topology = createTopology('staggered-iso', map.width, map.height),
+    squares = playedSquares(map),
+    centre = locateOnMap(map, place.latitude(), place.longitude()),
+    candidates = topology
+      .area(centre.x, centre.y, reach)
+      .map(([x, y], index) => ({
+        index,
+        steps: topology.steps(centre.x, centre.y, x, y),
+        distance: topology.distance(centre.x, centre.y, x, y),
+        x,
+        y,
+      }))
+      .filter(
+        ({ steps, x, y }) =>
+          steps <= reach &&
+          // Land, but not the ice: the polar rows a game makes Glacier, or Glacier elsewhere.
+          y > 0 &&
+          y < map.height - 1 &&
+          !['O', 'I'].includes(squares[y * map.width + x]!.letter)
+      )
+      .sort(
+        (a, b) =>
+          a.steps - b.steps || a.distance - b.distance || a.index - b.index
+      );
+
+  for (const spacing of spacings) {
+    const found = candidates.find(({ x, y }) =>
+      others.every((other) => topology.steps(x, y, other.x, other.y) >= spacing)
+    );
+
+    if (found !== undefined) {
+      return { x: found.x, y: found.y };
+    }
+  }
+
+  return null;
+};
+
+/** Every start by place on `map`, in the order the places were registered, each kept from the map's and those before. */
+const startsByPlace = (
+  map: EarthMap,
+  earthStartPlaces: EarthStartPlaceRegistry
+): [typeof Civilization, Coordinates][] =>
+  placesOn(map, earthStartPlaces).reduce(
+    (starts: [typeof Civilization, Coordinates][], place) => {
+      const start = startByPlace(map, place, [
+        ...map.startTiles.map(([, coordinates]) => coordinates),
+        ...starts.map(([, coordinates]) => coordinates),
+      ]);
+
+      return start === null
+        ? starts
+        : [...starts, [place.civilizationType(), start]];
+    },
+    []
+  );
+
+/**
+ * Where `CivilizationType` starts on `map` (`Earth#map()`, the map a game is played on): the map's own start for it,
+ *  or `null` when it has none. A civilization that extends one of Civilization II's tribes starts where that tribe does.
+ *
+ * A civilization the map has no start for starts where a plugin places it on the real Earth (`EarthStartPlace`,
+ *  registered with `earthStartPlaces`, @civ-clone/core-world-generator's): on land near the place, away from every other
+ *  start. With no place registered, only the map's own starts are given.
+ */
+export const startTileOn = (
+  map: EarthMap,
+  CivilizationType: typeof Civilization,
+  earthStartPlaces: EarthStartPlaceRegistry = earthStartPlaceRegistryInstance
+): Coordinates | null => {
+  const own = ownStart(map, CivilizationType);
+
+  if (own !== null) {
+    // A copy: the map's own is every game's.
+    return own;
+  }
+
+  const [, coordinates] =
+    startsByPlace(map, earthStartPlaces).find(
+      ([PlacedType]) => PlacedType === CivilizationType
+    ) ?? [];
+
+  return coordinates === undefined ? null : { ...coordinates };
+};
+
+/** Every start on `map`, whoever's: the map's own, then those by place (`startTileOn`). */
+export const startTilesOn = (
+  map: EarthMap,
+  earthStartPlaces: EarthStartPlaceRegistry = earthStartPlaceRegistryInstance
+): Coordinates[] => [
+  ...map.startTiles.map(([, coordinates]) => ({ ...coordinates })),
+  ...startsByPlace(map, earthStartPlaces).map(([, coordinates]) => ({
+    ...coordinates,
+  })),
+];
 
 export default startTileOn;

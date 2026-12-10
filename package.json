@@ -64,8 +64,9 @@
     "@civ-clone/base-terrain-swamp": "^0.1.0",
     "@civ-clone/base-terrain-tundra": "^0.1.0",
     "@civ-clone/core-civilization": "^0.1.9",
+    "@civ-clone/core-rule": "^0.1.11",
     "@civ-clone/core-terrain": "^0.1.0",
     "@civ-clone/core-world": "^0.1.25",
-    "@civ-clone/core-world-generator": "^0.1.9"
+    "@civ-clone/core-world-generator": "^0.1.11"
   }
 }
