@@ -265,6 +265,7 @@ describe('Starts by place', (): void => {
   class Khmer extends Civilization {}
   class Khmer2 extends Civilization {}
   class Khmer3 extends Civilization {}
+  class Khmer4 extends Civilization {}
 
   const [, map] = earthMaps;
 
@@ -364,6 +365,46 @@ describe('Starts by place', (): void => {
       playedSquares(normal)[quito.y * normal.width + quito.x]!.letter
     ).equal('M');
     expect(startTileOn(normal, Khmer, places)).eql({ x: 12, y: 48 });
+  });
+
+  it('keeps to the land joined to the nearest rather than cross the sea', (): void => {
+    // Lisbon and Porto, then Nuuk twice: crowded, but not off to North Africa or Iceland.
+    const places = new EarthStartPlaceRegistry();
+
+    places.register(
+      new EarthStartPlace(Khmer, 38.7, -9.1),
+      new EarthStartPlace(Khmer2, 41.15, -8.6),
+      new EarthStartPlace(Khmer3, 64.2, -51.7),
+      new EarthStartPlace(Khmer4, 64.2, -51.7)
+    );
+
+    earthMaps.forEach((map) =>
+      [
+        [Khmer, 38.7, -9.1],
+        [Khmer2, 41.15, -8.6],
+        [Khmer3, 64.2, -51.7],
+        [Khmer4, 64.2, -51.7],
+      ].forEach(([CivilizationType, latitude, longitude]) => {
+        const start = startTileOn(
+            map,
+            CivilizationType as typeof Civilization,
+            places
+          )!,
+          home = landmass(
+            map,
+            nearest(map, [latitude as number, longitude as number], (at) =>
+              isLand(map, at)
+            )!
+          );
+
+        expect(
+          home.has(`${start.x},${start.y}`),
+          `${(CivilizationType as typeof Civilization).name} on ${
+            map.width
+          } x ${map.height}`
+        ).true;
+      })
+    );
   });
 
   it('ignores an override off the map or on another start', (): void => {

@@ -50,9 +50,10 @@ const overrideOn = (map, place, others) => {
 };
 /**
  * The land nearest `place` on `map` (`lib/earthLocation`), not Glacier or a polar row, within 6 steps, at least 4 steps
- *  from every start in `others`, then 3, 2 or 1. At each spacing it keeps to the land joined to the nearest land (not
- *  across the sea) if it can, and there prefers Grassland, Plains or a river with room around it (at least half the
- *  land within 2 steps), then Grassland, Plains or a river, then any of it; then any land: nearest first,
+ *  from every start in `others`, then 3, 2 or 1. It keeps to the land joined to the nearest land (not across the sea),
+ *  at each spacing in turn, preferring there Grassland, Plains or a river with room around it (at least half the land
+ *  within 2 steps), then Grassland, Plains or a river, then any of it. Only when none of that land is free does it look
+ *  across the sea, at each spacing in turn: nearest first,
  *  then the shortest distance, then the grid's order. No random number is drawn. `null` when there's no land free
  *  within reach.
  */
@@ -93,19 +94,20 @@ const searchOn = (map, place, others) => {
             }
         });
     }
-    const onHome = ({ x, y }) => home.has(`${x},${y}`), preferences = [
-        (at) => onHome(at) && good(at) && roomy(at),
-        (at) => onHome(at) && good(at),
-        onHome,
-        () => true,
+    const onHome = ({ x, y }) => home.has(`${x},${y}`), spacedFrom = (spacing) => ({ x, y }) => others.every((other) => topology.steps(x, y, other.x, other.y) >= spacing), 
+    // Every spacing on the land joined to the nearest, preferring better land there; only then across the sea.
+    tiers = [
+        ...exports.spacings.flatMap((spacing) => [
+            (at) => spacedFrom(spacing)(at) && onHome(at) && good(at) && roomy(at),
+            (at) => spacedFrom(spacing)(at) && onHome(at) && good(at),
+            (at) => spacedFrom(spacing)(at) && onHome(at),
+        ]),
+        ...exports.spacings.map(spacedFrom),
     ];
-    for (const spacing of exports.spacings) {
-        const spaced = candidates.filter(({ x, y }) => others.every((other) => topology.steps(x, y, other.x, other.y) >= spacing));
-        for (const preferred of preferences) {
-            const found = spaced.find(preferred);
-            if (found !== undefined) {
-                return { x: found.x, y: found.y };
-            }
+    for (const tier of tiers) {
+        const found = candidates.find(tier);
+        if (found !== undefined) {
+            return { x: found.x, y: found.y };
         }
     }
     return null;
