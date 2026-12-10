@@ -18,6 +18,7 @@ import World from '@civ-clone/core-world/World';
 import { createTopology } from '@civ-clone/core-world/topologies';
 import { earthMaps } from '../EarthMaps';
 import { expect } from 'chai';
+import locations from '../Maps/Locations';
 import registerRules from '../registerRules';
 
 // Each tribe's capital, as `tools/locate/locate.py` pairs it with the map's start.
@@ -197,6 +198,22 @@ describe('Where real places are on the Earth', (): void => {
   });
 
   it('wraps the longitude', (): void => {
+    // Either side of each map's seam lands within a square or two.
+    earthMaps.forEach((map) => {
+      const seam = locations[`${map.width}x${map.height}`].seam,
+        topology = topologyOf(map);
+
+      [-30, 0, 30].forEach((latitude) => {
+        const west = locateOnMap(map, latitude, seam - 0.01),
+          east = locateOnMap(map, latitude, seam + 0.01);
+
+        expect(
+          topology.steps(west.x, west.y, east.x, east.y),
+          `${map.width} x ${map.height} at ${latitude}`
+        ).most(2);
+      });
+    });
+
     earthMaps.forEach((map) =>
       expect(locateOnMap(map, 35.36, 138.73 - 360)).eql(
         locateOnMap(map, 35.36, 138.73)
@@ -293,6 +310,41 @@ describe('Starts by place', (): void => {
     ]);
     // The same each time: nothing random.
     expect(startTileOn(map, Khmer, places)).eql(khmer);
+  });
+
+  it('never starts on the ice', (): void => {
+    const places = new EarthStartPlaceRegistry();
+
+    // Wellington and Svalbard, at the map's southern and northern edges.
+    places.register(
+      new EarthStartPlace(Khmer, -41.3, 174.8),
+      new EarthStartPlace(Khmer2, 78.2, 15.6)
+    );
+
+    earthMaps.forEach((map) =>
+      [Khmer, Khmer2].forEach((CivilizationType) => {
+        const start = startTileOn(map, CivilizationType, places);
+
+        if (start !== null) {
+          expect(start.y).within(1, map.height - 2);
+          expect(
+            playedSquares(map)[start.y * map.width + start.x]!.letter
+          ).not.oneOf(['O', 'I']);
+        }
+      })
+    );
+  });
+
+  it('refuses an override off the map', (): void => {
+    const places = new EarthStartPlaceRegistry();
+
+    places.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9, {
+        'staggered-iso/earth/50x80': { x: 50, y: 2 },
+      })
+    );
+
+    expect(() => startTileOn(map, Khmer, places)).throw(RangeError);
   });
 
   it("keeps a tribe's own start, and takes an override", (): void => {

@@ -218,7 +218,7 @@ def warp_through(m, seam, latitude, places, lam):
 
 def fit(m, start, is_land, scale, passes=((12, 9, 8, 60), (8, 6, 4, 20), (7, 4, 2, 5)), log=print):
     """Coarse to fine from `start`: each pass `(spacing in degrees, radius, reach, smoothing)`, radius and reach in
-    squares at `scale` (1 for a map 80 wide)."""
+    squares, times `scale` (the map's width over the width the numbers are for)."""
     warp = start
     log(f'  agreement with the real land, from the start: {agreement(m, warp, is_land):.3f}')
     for spacing, radius, reach, lam in passes:

@@ -59,8 +59,8 @@ const placesOn = (
 };
 
 /**
- * Where `place` puts a start on `map`: its override for the map, or the land nearest it (`lib/earthLocation`) within 6
- *  steps, at least 4 steps from every start in `others`, then 3, 2 or 1: nearest first, then the shortest distance, then
+ * Where `place` puts a start on `map`: its override for the map, or the land nearest it (`lib/earthLocation`), not
+ *  Glacier or a polar row, within 6 steps, at least 4 steps from every start in `others`, then 3, 2 or 1: nearest first, then the shortest distance, then
  *  the grid's order. No random number is drawn. `null` when there's no land free within reach.
  */
 const startByPlace = (
@@ -73,6 +73,21 @@ const startByPlace = (
   );
 
   if (override !== null) {
+    if (
+      !Number.isInteger(override.x) ||
+      !Number.isInteger(override.y) ||
+      override.x < 0 ||
+      override.x >= map.width ||
+      override.y < 0 ||
+      override.y >= map.height
+    ) {
+      throw new RangeError(
+        `startTileOn: ${place.civilizationType().name}'s start (${
+          override.x
+        }, ${override.y}) is off the ${map.width} x ${map.height} map.`
+      );
+    }
+
     return override;
   }
 
@@ -90,7 +105,11 @@ const startByPlace = (
       }))
       .filter(
         ({ steps, x, y }) =>
-          steps <= reach && squares[y * map.width + x]!.letter !== 'O'
+          steps <= reach &&
+          // Land, but not the ice: the polar rows a game makes Glacier, or Glacier elsewhere.
+          y > 0 &&
+          y < map.height - 1 &&
+          !['O', 'I'].includes(squares[y * map.width + x]!.letter)
       )
       .sort(
         (a, b) =>
