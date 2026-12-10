@@ -58,12 +58,8 @@ const placesOn = (
     .reverse();
 };
 
-/**
- * Where `place` puts a start on `map`: its override for the map, or the land nearest it (`lib/earthLocation`), not
- *  Glacier or a polar row, within 6 steps, at least 4 steps from every start in `others`, then 3, 2 or 1: nearest first, then the shortest distance, then
- *  the grid's order. No random number is drawn. `null` when there's no land free within reach.
- */
-const startByPlace = (
+/** `place`'s override for `map`, or `null` when it has none, or it's off the map or on one of `others`. */
+const overrideOn = (
   map: EarthMap,
   place: EarthStartPlace,
   others: Coordinates[]
@@ -72,27 +68,34 @@ const startByPlace = (
     earthMapKey('staggered-iso', 'earth', map.width, map.height)
   );
 
-  if (override !== null) {
-    if (
-      !Number.isInteger(override.x) ||
-      !Number.isInteger(override.y) ||
-      override.x < 0 ||
-      override.x >= map.width ||
-      override.y < 0 ||
-      override.y >= map.height
-    ) {
-      throw new RangeError(
-        `startTileOn: ${place.civilizationType().name}'s start (${
-          override.x
-        }, ${override.y}) is off the ${map.width} x ${map.height} map.`
-      );
-    }
+  return override === null ||
+    !Number.isInteger(override.x) ||
+    !Number.isInteger(override.y) ||
+    override.x < 0 ||
+    override.x >= map.width ||
+    override.y < 0 ||
+    override.y >= map.height ||
+    others.some((other) => other.x === override.x && other.y === override.y)
+    ? null
+    : override;
+};
 
-    return override;
-  }
-
+/**
+ * The land nearest `place` on `map` (`lib/earthLocation`), not Glacier or a polar row, within 6 steps, at least 4 steps
+ *  from every start in `others`, then 3, 2 or 1. At each spacing it prefers Grassland, Plains or a river with room
+ *  around it (at least half the land within 2 steps), then Grassland, Plains or a river, then any land: nearest first,
+ *  then the shortest distance, then the grid's order. No random number is drawn. `null` when there's no land free
+ *  within reach.
+ */
+const searchOn = (
+  map: EarthMap,
+  place: EarthStartPlace,
+  others: Coordinates[]
+): Coordinates | null => {
   const topology = createTopology('staggered-iso', map.width, map.height),
     squares = playedSquares(map),
+    square = (x: number, y: number) => squares[y * map.width + x]!,
+    land = (x: number, y: number) => square(x, y).letter !== 'O',
     centre = locateOnMap(map, place.latitude(), place.longitude()),
     candidates = topology
       .area(centre.x, centre.y, reach)
@@ -109,44 +112,82 @@ const startByPlace = (
           // Land, but not the ice: the polar rows a game makes Glacier, or Glacier elsewhere.
           y > 0 &&
           y < map.height - 1 &&
-          !['O', 'I'].includes(squares[y * map.width + x]!.letter)
+          !['O', 'I'].includes(square(x, y).letter)
       )
       .sort(
         (a, b) =>
           a.steps - b.steps || a.distance - b.distance || a.index - b.index
+      ),
+    good = ({ x, y }: Coordinates): boolean =>
+      ['G', 'P'].includes(square(x, y).letter) || square(x, y).river,
+    roomy = ({ x, y }: Coordinates): boolean => {
+      const around = topology
+        .area(x, y, 2)
+        .filter(([ax, ay]) => topology.steps(x, y, ax, ay) <= 2);
+
+      return (
+        around.filter(([ax, ay]) => land(ax, ay)).length * 2 >= around.length
       );
+    },
+    preferences: ((at: Coordinates) => boolean)[] = [
+      (at) => good(at) && roomy(at),
+      good,
+      () => true,
+    ];
 
   for (const spacing of spacings) {
-    const found = candidates.find(({ x, y }) =>
+    const spaced = candidates.filter(({ x, y }) =>
       others.every((other) => topology.steps(x, y, other.x, other.y) >= spacing)
     );
 
-    if (found !== undefined) {
-      return { x: found.x, y: found.y };
+    for (const preferred of preferences) {
+      const found = spaced.find(preferred);
+
+      if (found !== undefined) {
+        return { x: found.x, y: found.y };
+      }
     }
   }
 
   return null;
 };
 
-/** Every start by place on `map`, in the order the places were registered, each kept from the map's and those before. */
+/**
+ * Every start by place on `map`, in the order the places were registered: first each override (`overrideOn`), kept off
+ *  the map's starts and the overrides before it, so an earlier place's search never takes a later one's override; then
+ *  each search (`searchOn`), kept from all of those and the searches before it.
+ */
 const startsByPlace = (
   map: EarthMap,
   earthStartPlaces: EarthStartPlaceRegistry
-): [typeof Civilization, Coordinates][] =>
-  placesOn(map, earthStartPlaces).reduce(
-    (starts: [typeof Civilization, Coordinates][], place) => {
-      const start = startByPlace(map, place, [
-        ...map.startTiles.map(([, coordinates]) => coordinates),
-        ...starts.map(([, coordinates]) => coordinates),
-      ]);
+): [typeof Civilization, Coordinates][] => {
+  const places = placesOn(map, earthStartPlaces),
+    others = map.startTiles.map(([, coordinates]) => coordinates),
+    starts = new Map<EarthStartPlace, Coordinates>();
 
-      return start === null
-        ? starts
-        : [...starts, [place.civilizationType(), start]];
-    },
-    []
-  );
+  places.forEach((place) => {
+    const start = overrideOn(map, place, others);
+
+    if (start !== null) {
+      others.push(start);
+      starts.set(place, start);
+    }
+  });
+  places
+    .filter((place) => !starts.has(place))
+    .forEach((place) => {
+      const start = searchOn(map, place, others);
+
+      if (start !== null) {
+        others.push(start);
+        starts.set(place, start);
+      }
+    });
+
+  return places
+    .filter((place) => starts.has(place))
+    .map((place) => [place.civilizationType(), starts.get(place)!]);
+};
 
 /**
  * Where `CivilizationType` starts on `map` (`Earth#map()`, the map a game is played on): the map's own start for it,

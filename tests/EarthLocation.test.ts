@@ -335,16 +335,47 @@ describe('Starts by place', (): void => {
     );
   });
 
-  it('refuses an override off the map', (): void => {
-    const places = new EarthStartPlaceRegistry();
+  it('ignores an override off the map or on another start', (): void => {
+    const [[, rome]] = map.startTiles,
+      plain = new EarthStartPlaceRegistry(),
+      places = new EarthStartPlaceRegistry();
 
+    plain.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9),
+      new EarthStartPlace(Khmer2, 13.4, 103.9)
+    );
     places.register(
       new EarthStartPlace(Khmer, 13.4, 103.9, {
         'staggered-iso/earth/50x80': { x: 50, y: 2 },
+      }),
+      new EarthStartPlace(Khmer2, 13.4, 103.9, {
+        'staggered-iso/earth/50x80': rome,
       })
     );
 
-    expect(() => startTileOn(map, Khmer, places)).throw(RangeError);
+    expect(startTileOn(map, Khmer, places)).eql(startTileOn(map, Khmer, plain));
+    expect(startTileOn(map, Khmer2, places)).eql(
+      startTileOn(map, Khmer2, plain)
+    );
+  });
+
+  it("puts an override before an earlier place's search", (): void => {
+    const alone = new EarthStartPlaceRegistry(),
+      places = new EarthStartPlaceRegistry();
+
+    alone.register(new EarthStartPlace(Khmer, 13.4, 103.9));
+
+    const first = startTileOn(map, Khmer, alone)!;
+
+    places.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9),
+      new EarthStartPlace(Khmer2, 0, 0, {
+        'staggered-iso/earth/50x80': first,
+      })
+    );
+
+    expect(startTileOn(map, Khmer2, places)).eql(first);
+    expect(startTileOn(map, Khmer, places)).not.eql(first);
   });
 
   it("keeps a tribe's own start, and takes an override", (): void => {
