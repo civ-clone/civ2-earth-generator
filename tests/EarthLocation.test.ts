@@ -411,6 +411,74 @@ describe('Starts by place', (): void => {
     });
   });
 
+  it('places three civilizations at Nuuk, and three at Reykjavik, as it always has', (): void => {
+    // Pinned: home land joined through the ice, and 4 or 3 steps across the sea before 2 or 1 at home.
+    const expected: { [place: string]: [number, number][][] } = {
+      Nuuk: [
+        [
+          [20, 18],
+          [18, 14],
+          [22, 14],
+        ],
+        [
+          [17, 20],
+          [20, 18],
+          [18, 23],
+        ],
+        [
+          [24, 21],
+          [26, 26],
+          [23, 15],
+        ],
+      ],
+      Reykjavik: [
+        [
+          [22, 17],
+          [19, 13],
+          [18, 18],
+        ],
+        [
+          [22, 20],
+          [18, 21],
+          [20, 17],
+        ],
+        [
+          [31, 18],
+          [34, 19],
+          [27, 20],
+        ],
+      ],
+    };
+
+    (
+      [
+        ['Nuuk', 64.2, -51.7],
+        ['Reykjavik', 64.1, -21.9],
+      ] as [string, number, number][]
+    ).forEach(([name, latitude, longitude]) => {
+      const civilizations = [0, 1, 2].map(() => class extends Civilization {}),
+        places = new EarthStartPlaceRegistry();
+
+      places.register(
+        ...civilizations.map(
+          (CivilizationType) =>
+            new EarthStartPlace(CivilizationType, latitude, longitude)
+        )
+      );
+
+      expect(
+        earthMaps.map((map) =>
+          civilizations.map((CivilizationType) => {
+            const { x, y } = startTileOn(map, CivilizationType, places)!;
+
+            return [x, y];
+          })
+        ),
+        name
+      ).eql(expected[name]);
+    });
+  });
+
   it('ignores an override off the map or on another start', (): void => {
     const [[, rome]] = map.startTiles,
       plain = new EarthStartPlaceRegistry(),

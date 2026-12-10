@@ -146,7 +146,7 @@ const searchOn = (
       if (
         next !== null &&
         !home.has(`${next[0]},${next[1]}`) &&
-        // Through the ice too, joining a coast split by it, though a start is never on it.
+        // Through the ice too, the polar rows included, joining a coast split by it, though a start is never on it.
         square(next[0], next[1]).letter !== 'O' &&
         topology.steps(centre.x, centre.y, next[0], next[1]) <= reach
       ) {
