@@ -45,9 +45,9 @@ has it: `tests/EarthLocation.test.ts` gives how far each start is from its capit
 `startTileOn(map, CivilizationType)` gives a civilization the map has no start for the start a plugin places on the real
 Earth (core-world-generator's `EarthStartPlace`, registered with its `EarthStartPlaceRegistry`). That's the place's
 override for the map (`'staggered-iso/earth/<width>x<height>'`) if it has one, unless it's off the map or on another
-start. Otherwise it's the land nearest the place within 6 steps, not Glacier or a polar row, that's at least 4 steps
-from every other start (then 3, 2 or 1). It keeps to the land joined to the nearest land if it can, and there prefers
-Grassland, Plains or a river with room around it, over nearer, poorer land. Overrides are
-placed first, then the searches in the order the places were registered, so registering another place can move a later
-one. `startTilesOn(map)` includes those starts. Nothing random is drawn, and with no place registered both give exactly
-the map's own starts.
+start. Otherwise it's land within 6 steps of the place, not Glacier or a polar row, as far as it can from every other
+start: on the land joined to the nearest land (through the ice too, the polar rows included) at least 4, then 3, steps
+away, preferring Grassland, Plains or a river with room around it over nearer, poorer land; then across the sea at 4 or
+3 steps; and only then 2 or 1 step away, in the same order. Overrides are placed first, then the searches in the order
+the places were registered, so registering another place can move a later one. `startTilesOn(map)` includes those
+starts. Nothing random is drawn, and with no place registered both give exactly the map's own starts.
