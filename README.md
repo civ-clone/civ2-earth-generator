@@ -26,3 +26,24 @@ CIV2_PATH=/path/to/civ2 npm test
 
 The original's regional maps (Europe, the Pacific, Greece and the Mediterranean) are in the same format, but most are
 flat worlds, which don't wrap east to west, and aren't offered yet.
+
+## Real places
+
+This package answers @civ-clone/core-world-generator's `EarthLocation` rule for the Earth in each of its sizes
+(`Rules/EarthLocation`, registered when the package is imported, or with `registerRules`), and `null` for any other
+world. A plugin asks `locateOnEarth(world, latitude, longitude)` or `nearestOnEarth(...)` from core-world-generator's
+`lib/earthLocation`. `locateOnMap(map, latitude, longitude)` gives the same answer for an `EarthMap`.
+
+Each size is drawn by hand, so each has its own warp, a thin-plate spline from longitude and latitude to the map,
+written to `Maps/Locations.ts` by `tools/locate/locate.py`. It starts from an affine fit through the map's start
+positions and their tribes' capitals, then is refined by matching the map's land with the real land (Natural Earth's,
+as civ1-earth-generator's `tools/earth-maps/land.py` grids it). A place lands within a square or two of where the map
+has it: `tests/EarthLocation.test.ts` gives how far each start is from its capital and where some well-known places land.
+
+### Starts by place
+
+`startTileOn(map, CivilizationType)` gives a civilization the map has no start for the start a plugin places on the real
+Earth (core-world-generator's `EarthStartPlace`, registered with its `EarthStartPlaceRegistry`). That's the place's
+override for the map (`'staggered-iso/earth/<width>x<height>'`) if it has one. Otherwise it's the land nearest the place
+within 6 steps that's at least 4 steps from every other start (then 3, 2 or 1). `startTilesOn(map)` includes those
+starts. Nothing random is drawn, and with no place registered both give exactly the map's own starts.

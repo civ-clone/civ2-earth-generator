@@ -1,0 +1,312 @@
+import EarthMap, { Coordinates, playedSquares } from '../EarthMap';
+import {
+  locateOnEarth,
+  nearestOnEarth,
+} from '@civ-clone/core-world-generator/lib/earthLocation';
+import { locateOnEarthMap, locateOnMap } from '../lib/earthLocation';
+import { startTileOn, startTilesOn } from '../startTiles';
+import Civilization from '@civ-clone/core-civilization/Civilization';
+import Earth from '../Earth';
+import EarthStartPlace from '@civ-clone/core-world-generator/EarthStartPlace';
+import EarthStartPlaceRegistry from '@civ-clone/core-world-generator/EarthStartPlaceRegistry';
+import Generator from '@civ-clone/core-world-generator/Generator';
+import { ITopology } from '@civ-clone/core-world/Topology';
+import { Ocean } from '@civ-clone/base-terrain-ocean/Ocean';
+import RuleRegistry from '@civ-clone/core-rule/RuleRegistry';
+import Terrain from '@civ-clone/core-terrain/Terrain';
+import World from '@civ-clone/core-world/World';
+import { createTopology } from '@civ-clone/core-world/topologies';
+import { earthMaps } from '../EarthMaps';
+import { expect } from 'chai';
+import registerRules from '../registerRules';
+
+// Each tribe's capital, as `tools/locate/locate.py` pairs it with the map's start.
+const capitals: { [tribe: string]: [number, number] } = {
+    Roman: [41.9, 12.5],
+    Babylonian: [32.5, 44.4],
+    German: [52.5, 13.4],
+    Egyptian: [25.7, 32.6],
+    American: [38.9, -77.0],
+    Greek: [38.0, 23.7],
+    Indian: [28.6, 77.2],
+    Russian: [55.8, 37.6],
+    Zulu: [-28.3, 31.4],
+    French: [48.9, 2.4],
+    Aztec: [19.4, -99.1],
+    Chinese: [39.9, 116.4],
+    English: [51.5, -0.1],
+    Mongol: [47.2, 102.8],
+    Celtic: [52.5, -7.9],
+    Japanese: [35.0, 135.8],
+    Viking: [63.4, 10.4],
+    Spanish: [40.4, -3.7],
+    Persian: [29.9, 52.9],
+    Carthaginian: [36.85, 10.3],
+    Sioux: [45.6, -107.4],
+  },
+  // How far, in steps, a start may be from where its capital lands: the maps' own starts aren't always at the capital.
+  tolerance = 6,
+  places: { [name: string]: [number, number] } = {
+    'Mount Fuji': [35.36, 138.73],
+    Uluru: [-25.34, 131.04],
+    'the Great Barrier Reef': [-18.3, 147.7],
+    Krakatoa: [-6.1, 105.42],
+    Kilimanjaro: [-3.07, 37.35],
+    'Old Faithful': [44.46, -110.83],
+    'Mount Sinai': [28.54, 33.97],
+    'Mount Kailash': [31.07, 81.31],
+    'Sri Pada': [6.81, 80.5],
+  },
+  topologies = new Map<EarthMap, ITopology>(),
+  topologyOf = (map: EarthMap): ITopology => {
+    if (!topologies.has(map)) {
+      topologies.set(
+        map,
+        createTopology('staggered-iso', map.width, map.height)
+      );
+    }
+
+    return topologies.get(map)!;
+  },
+  lands = new Map<EarthMap, boolean[]>(),
+  isLand = (map: EarthMap, { x, y }: Coordinates): boolean => {
+    if (!lands.has(map)) {
+      lands.set(
+        map,
+        playedSquares(map).map(({ letter }) => letter !== 'O')
+      );
+    }
+
+    return lands.get(map)![y * map.width + x];
+  },
+  // The squares within 3 steps of where `place` lands, nearest first, as `nearestOnEarth` looks at them.
+  nearest = (
+    map: EarthMap,
+    place: [number, number],
+    matches: (at: Coordinates) => boolean
+  ): Coordinates | null => {
+    const topology = topologyOf(map),
+      centre = locateOnMap(map, ...place);
+
+    return (
+      topology
+        .area(centre.x, centre.y, 3)
+        .map(([x, y], index) => ({
+          index,
+          steps: topology.steps(centre.x, centre.y, x, y),
+          distance: topology.distance(centre.x, centre.y, x, y),
+          x,
+          y,
+        }))
+        .filter(({ steps }) => steps <= 3)
+        .sort(
+          (a, b) =>
+            a.steps - b.steps || a.distance - b.distance || a.index - b.index
+        )
+        .map(({ x, y }) => ({ x, y }))
+        .find(matches) ?? null
+    );
+  },
+  // The land joined to `from`.
+  landmass = (map: EarthMap, from: Coordinates): Set<string> => {
+    const topology = topologyOf(map),
+      seen = new Set<string>([`${from.x},${from.y}`]),
+      queue = [from];
+
+    while (queue.length) {
+      const at = queue.shift()!;
+
+      topology.directions().forEach((direction) => {
+        const next = topology.neighbour(at.x, at.y, direction);
+
+        if (next !== null && !seen.has(`${next[0]},${next[1]}`)) {
+          const [x, y] = next;
+
+          if (isLand(map, { x, y })) {
+            seen.add(`${x},${y}`);
+            queue.push({ x, y });
+          }
+        }
+      });
+    }
+
+    return seen;
+  },
+  startOf = (map: EarthMap, tribe: string): Coordinates =>
+    map.startTiles.find(([TribeType]) => TribeType.name === tribe)![1],
+  on = (map: EarthMap, tribe: string, at: Coordinates | null): boolean =>
+    at !== null && landmass(map, startOf(map, tribe)).has(`${at.x},${at.y}`),
+  // On land that no tribe starts on: Australia has no start on any of the maps.
+  awayFromStarts = (map: EarthMap, at: Coordinates | null): boolean =>
+    at !== null &&
+    map.startTiles.every(
+      ([, start]) => !landmass(map, start).has(`${at.x},${at.y}`)
+    );
+
+describe('Where real places are on the Earth', (): void => {
+  earthMaps.forEach((map): void => {
+    const name = `${map.width} × ${map.height}`;
+
+    it(`${name}: every start is within ${tolerance} steps of where its capital lands`, (): void => {
+      const topology = topologyOf(map);
+
+      map.startTiles.forEach(([TribeType, start]) => {
+        const at = locateOnMap(map, ...capitals[TribeType.name]);
+
+        expect(
+          topology.steps(at.x, at.y, start.x, start.y),
+          TribeType.name
+        ).most(tolerance);
+      });
+    });
+
+    it(`${name}: well-known places land where the map has them`, (): void => {
+      const land = (place: string) =>
+          nearest(map, places[place], (at) => isLand(map, at)),
+        water = (place: string) =>
+          nearest(map, places[place], (at) => !isLand(map, at));
+
+      expect(on(map, 'Japanese', land('Mount Fuji')), 'Mount Fuji').true;
+      expect(awayFromStarts(map, land('Uluru')), 'Uluru').true;
+      expect(
+        awayFromStarts(
+          map,
+          nearest(map, places['the Great Barrier Reef'], (at) =>
+            isLand(map, at)
+          )
+        ),
+        'the Great Barrier Reef'
+      ).true;
+      expect(water('the Great Barrier Reef'), 'the Great Barrier Reef').not
+        .null;
+      expect(water('Krakatoa'), 'Krakatoa').not.null;
+      expect(on(map, 'Zulu', land('Kilimanjaro')), 'Kilimanjaro').true;
+      expect(on(map, 'Sioux', land('Old Faithful')), 'Old Faithful').true;
+      expect(on(map, 'Egyptian', land('Mount Sinai')), 'Mount Sinai').true;
+      expect(on(map, 'Indian', land('Mount Kailash')), 'Mount Kailash').true;
+      expect(land('Sri Pada'), 'Sri Pada').not.null;
+    });
+  });
+
+  it('answers only for a world on the Earth', (): void => {
+    expect(locateOnEarthMap('staggered-iso', 'earth', 50, 80, 0, 0)).not.null;
+    expect(locateOnEarthMap('staggered-iso', 'earth', 52, 80, 0, 0)).null;
+    expect(locateOnEarthMap('staggered-iso', 'random', 50, 80, 0, 0)).null;
+    expect(locateOnEarthMap('square', 'earth', 80, 50, 0, 0)).null;
+    expect(locateOnEarthMap('hex-odd-r', 'earth', 80, 52, 0, 0)).null;
+  });
+
+  it('wraps the longitude', (): void => {
+    earthMaps.forEach((map) =>
+      expect(locateOnMap(map, 35.36, 138.73 - 360)).eql(
+        locateOnMap(map, 35.36, 138.73)
+      )
+    );
+  });
+});
+
+describe('EarthLocation', (): void => {
+  it('gives the square of a world on the Earth, and null on any other', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      earth = await new World(new Earth(80, 50), ruleRegistry).build();
+
+    class Elsewhere extends Generator {
+      id(): string {
+        return 'elsewhere';
+      }
+
+      async generate(): Promise<Terrain[]> {
+        return Array.from({ length: 50 * 80 }, () => new Ocean());
+      }
+    }
+
+    const elsewhere = await new World(
+      new Elsewhere(80, 50, { topologyId: 'staggered-iso' }),
+      ruleRegistry
+    ).build();
+
+    registerRules(ruleRegistry);
+
+    const fuji = locateOnEarth(earth, 35.36, 138.73, ruleRegistry)!,
+      expected = locateOnMap(earthMaps[1], 35.36, 138.73);
+
+    expect([fuji.x(), fuji.y()]).eql([expected.x, expected.y]);
+    expect(
+      nearestOnEarth(
+        earth,
+        -25.34,
+        131.04,
+        { matches: (tile) => tile.isLand() },
+        ruleRegistry
+      )!.isLand()
+    ).true;
+    expect(locateOnEarth(elsewhere, 35.36, 138.73, ruleRegistry)).null;
+  });
+});
+
+describe('Starts by place', (): void => {
+  class Khmer extends Civilization {}
+  class Khmer2 extends Civilization {}
+
+  const [, map] = earthMaps;
+
+  it('leaves every start as the map has it with no place registered', (): void => {
+    const places = new EarthStartPlaceRegistry();
+
+    earthMaps.forEach((map) => {
+      expect(startTilesOn(map, places)).eql(
+        map.startTiles.map(([, start]) => start)
+      );
+      map.startTiles.forEach(([TribeType, start]) =>
+        expect(startTileOn(map, TribeType, places)).eql(start)
+      );
+      expect(startTileOn(map, Khmer, places)).null;
+    });
+  });
+
+  it('starts a civilization the map has none for at its place, on land, away from the others', (): void => {
+    const places = new EarthStartPlaceRegistry(),
+      topology = topologyOf(map);
+
+    places.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9),
+      // The same place: it starts elsewhere.
+      new EarthStartPlace(Khmer2, 13.4, 103.9)
+    );
+
+    const khmer = startTileOn(map, Khmer, places)!,
+      khmer2 = startTileOn(map, Khmer2, places)!,
+      angkor = locateOnMap(map, 13.4, 103.9);
+
+    expect(isLand(map, khmer)).true;
+    expect(topology.steps(khmer.x, khmer.y, angkor.x, angkor.y)).most(6);
+    [...map.startTiles.map(([, start]) => start), khmer].forEach((other) =>
+      expect(topology.steps(khmer2.x, khmer2.y, other.x, other.y)).least(1)
+    );
+    map.startTiles.forEach(([, start]) =>
+      expect(topology.steps(khmer.x, khmer.y, start.x, start.y)).least(1)
+    );
+    expect(startTilesOn(map, places)).eql([
+      ...map.startTiles.map(([, start]) => start),
+      khmer,
+      khmer2,
+    ]);
+    // The same each time: nothing random.
+    expect(startTileOn(map, Khmer, places)).eql(khmer);
+  });
+
+  it("keeps a tribe's own start, and takes an override", (): void => {
+    const places = new EarthStartPlaceRegistry(),
+      [[Roman, rome]] = map.startTiles;
+
+    places.register(
+      new EarthStartPlace(Roman, -33.9, 151.2),
+      new EarthStartPlace(Khmer, 13.4, 103.9, {
+        'staggered-iso/earth/50x80': { x: 1, y: 2 },
+      })
+    );
+
+    expect(startTileOn(map, Roman, places)).eql(rome);
+    expect(startTileOn(map, Khmer, places)).eql({ x: 1, y: 2 });
+  });
+});
