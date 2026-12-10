@@ -367,44 +367,48 @@ describe('Starts by place', (): void => {
     expect(startTileOn(normal, Khmer, places)).eql({ x: 12, y: 48 });
   });
 
-  it('keeps to the land joined to the nearest rather than cross the sea', (): void => {
-    // Lisbon and Porto, then Nuuk twice: crowded, but not off to North Africa or Iceland.
-    const places = new EarthStartPlaceRegistry();
+  it('keeps crowded starts well spaced, and on their own land where there is room', (): void => {
+    const topology = (map: EarthMap) =>
+        createTopology('staggered-iso', map.width, map.height),
+      places = new EarthStartPlaceRegistry(),
+      lisbon = [38.7, -9.1] as const;
 
+    // Lisbon and Porto by the start tiles round the Mediterranean, and Nuuk twice.
     places.register(
-      new EarthStartPlace(Khmer, 38.7, -9.1),
+      new EarthStartPlace(Khmer, ...lisbon),
       new EarthStartPlace(Khmer2, 41.15, -8.6),
       new EarthStartPlace(Khmer3, 64.2, -51.7),
       new EarthStartPlace(Khmer4, 64.2, -51.7)
     );
 
-    earthMaps.forEach((map) =>
-      [
-        [Khmer, 38.7, -9.1],
-        [Khmer2, 41.15, -8.6],
-        [Khmer3, 64.2, -51.7],
-        [Khmer4, 64.2, -51.7],
-      ].forEach(([CivilizationType, latitude, longitude]) => {
-        const start = startTileOn(
-            map,
-            CivilizationType as typeof Civilization,
-            places
-          )!,
-          home = landmass(
-            map,
-            nearest(map, [latitude as number, longitude as number], (at) =>
-              isLand(map, at)
-            )!
-          );
+    earthMaps.forEach((map) => {
+      const grid = topology(map),
+        name = `${map.width} x ${map.height}`,
+        steps = (a: Coordinates, b: Coordinates) =>
+          grid.steps(a.x, a.y, b.x, b.y),
+        starts = [Khmer, Khmer2, Khmer3, Khmer4].map(
+          (CivilizationType) => startTileOn(map, CivilizationType, places)!
+        );
 
-        expect(
-          home.has(`${start.x},${start.y}`),
-          `${(CivilizationType as typeof Civilization).name} on ${
-            map.width
-          } x ${map.height}`
-        ).true;
-      })
-    );
+      // Both Nuuk starts in Greenland (with its ice).
+      const greenland = landmass(
+        map,
+        nearest(map, [64.2, -51.7], (at) => isLand(map, at))!
+      );
+
+      starts
+        .slice(2)
+        .forEach(
+          (start) => expect(greenland.has(`${start.x},${start.y}`), name).true
+        );
+      // Every start by place at least 3 steps from every other start.
+      starts.forEach((start, index) =>
+        [
+          ...map.startTiles.map(([, coordinates]) => coordinates),
+          ...starts.filter((_, other) => other !== index),
+        ].forEach((other) => expect(steps(start, other), name).least(3))
+      );
+    });
   });
 
   it('ignores an override off the map or on another start', (): void => {

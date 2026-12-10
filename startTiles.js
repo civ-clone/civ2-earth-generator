@@ -50,10 +50,10 @@ const overrideOn = (map, place, others) => {
 };
 /**
  * The land nearest `place` on `map` (`lib/earthLocation`), not Glacier or a polar row, within 6 steps, at least 4 steps
- *  from every start in `others`, then 3, 2 or 1. It keeps to the land joined to the nearest land (not across the sea),
- *  at each spacing in turn, preferring there Grassland, Plains or a river with room around it (at least half the land
- *  within 2 steps), then Grassland, Plains or a river, then any of it. Only when none of that land is free does it look
- *  across the sea, at each spacing in turn: nearest first,
+ *  from every start in `others`, then 3, 2 or 1. It looks first on the land joined to the nearest land (through the ice
+ *  too, not across the sea) at 4 then 3 steps from the others, preferring there Grassland, Plains or a river with room
+ *  around it (at least half the land within 2 steps), then Grassland, Plains or a river, then any of it; then across
+ *  the sea at 4 then 3 steps; and only then the same at 2 then 1 step: nearest first,
  *  then the shortest distance, then the grid's order. No random number is drawn. `null` when there's no land free
  *  within reach.
  */
@@ -87,22 +87,29 @@ const searchOn = (map, place, others) => {
             const next = topology.neighbour(x, y, direction);
             if (next !== null &&
                 !home.has(`${next[0]},${next[1]}`) &&
-                land(next[0], next[1]) &&
+                // Through the ice too, joining a coast split by it, though a start is never on it.
+                square(next[0], next[1]).letter !== 'O' &&
                 topology.steps(centre.x, centre.y, next[0], next[1]) <= exports.reach) {
                 home.add(`${next[0]},${next[1]}`);
                 queue.push(next);
             }
         });
     }
-    const onHome = ({ x, y }) => home.has(`${x},${y}`), spacedFrom = (spacing) => ({ x, y }) => others.every((other) => topology.steps(x, y, other.x, other.y) >= spacing), 
-    // Every spacing on the land joined to the nearest, preferring better land there; only then across the sea.
+    const onHome = ({ x, y }) => home.has(`${x},${y}`), spacedFrom = (spacing) => ({ x, y }) => others.every((other) => topology.steps(x, y, other.x, other.y) >= spacing), onHomeAt = (spacing) => [
+        (at) => spacedFrom(spacing)(at) && onHome(at) && good(at) && roomy(at),
+        (at) => spacedFrom(spacing)(at) && onHome(at) && good(at),
+        (at) => spacedFrom(spacing)(at) && onHome(at),
+    ], [widest, wide, narrow, narrowest] = exports.spacings, 
+    // The home land well spaced, then across the sea well spaced, then the same crowded closer.
     tiers = [
-        ...exports.spacings.flatMap((spacing) => [
-            (at) => spacedFrom(spacing)(at) && onHome(at) && good(at) && roomy(at),
-            (at) => spacedFrom(spacing)(at) && onHome(at) && good(at),
-            (at) => spacedFrom(spacing)(at) && onHome(at),
-        ]),
-        ...exports.spacings.map(spacedFrom),
+        ...onHomeAt(widest),
+        ...onHomeAt(wide),
+        spacedFrom(widest),
+        spacedFrom(wide),
+        ...onHomeAt(narrow),
+        ...onHomeAt(narrowest),
+        spacedFrom(narrow),
+        spacedFrom(narrowest),
     ];
     for (const tier of tiers) {
         const found = candidates.find(tier);
