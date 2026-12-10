@@ -264,6 +264,7 @@ describe('EarthLocation', (): void => {
 describe('Starts by place', (): void => {
   class Khmer extends Civilization {}
   class Khmer2 extends Civilization {}
+  class Khmer3 extends Civilization {}
 
   const [, map] = earthMaps;
 
@@ -325,26 +326,94 @@ describe('Starts by place', (): void => {
       [Khmer, Khmer2].forEach((CivilizationType) => {
         const start = startTileOn(map, CivilizationType, places);
 
-        if (start !== null) {
-          expect(start.y).within(1, map.height - 2);
-          expect(
-            playedSquares(map)[start.y * map.width + start.x]!.letter
-          ).not.oneOf(['O', 'I']);
-        }
+        expect(start, `${map.width} x ${map.height}`).not.null;
+        expect(start!.y).within(1, map.height - 2);
+        expect(
+          playedSquares(map)[start!.y * map.width + start!.x]!.letter
+        ).not.oneOf(['O', 'I']);
       })
     );
   });
 
-  it('refuses an override off the map', (): void => {
+  it('prefers Grassland, Plains or a river over nearer, poorer land', (): void => {
+    // Quito and La Paz land on Mountains or Jungle in the Andes on most of the maps; Lhasa on Mountains or Desert.
     const places = new EarthStartPlaceRegistry();
 
     places.register(
-      new EarthStartPlace(Khmer, 13.4, 103.9, {
-        'staggered-iso/earth/50x80': { x: 50, y: 2 },
+      new EarthStartPlace(Khmer, -0.2, -78.5),
+      new EarthStartPlace(Khmer2, 29.6, 91.1)
+    );
+
+    earthMaps.forEach((map) =>
+      [Khmer, Khmer2].forEach((CivilizationType) => {
+        const start = startTileOn(map, CivilizationType, places)!,
+          square = playedSquares(map)[start.y * map.width + start.x]!;
+
+        expect(
+          ['G', 'P'].includes(square.letter) || square.river,
+          `${CivilizationType.name} on ${map.width} x ${map.height}`
+        ).true;
       })
     );
 
-    expect(() => startTileOn(map, Khmer, places)).throw(RangeError);
+    // On the 50 x 80 map, Quito lands on Mountains, and its start is the Grassland 2 steps away.
+    const [, normal] = earthMaps,
+      quito = locateOnMap(normal, -0.2, -78.5);
+
+    expect(
+      playedSquares(normal)[quito.y * normal.width + quito.x]!.letter
+    ).equal('M');
+    expect(startTileOn(normal, Khmer, places)).eql({ x: 12, y: 48 });
+  });
+
+  it('ignores an override off the map or on another start', (): void => {
+    const [[, rome]] = map.startTiles,
+      plain = new EarthStartPlaceRegistry(),
+      places = new EarthStartPlaceRegistry();
+
+    plain.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9),
+      new EarthStartPlace(Khmer2, 13.4, 103.9),
+      new EarthStartPlace(Khmer3, 13.4, 103.9)
+    );
+    places.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9, {
+        'staggered-iso/earth/50x80': { x: 50, y: 2 },
+      }),
+      new EarthStartPlace(Khmer2, 13.4, 103.9, {
+        'staggered-iso/earth/50x80': rome,
+      }),
+      new EarthStartPlace(Khmer3, 13.4, 103.9, {
+        'staggered-iso/earth/50x80': { x: -1, y: 2.5 },
+      })
+    );
+
+    expect(startTileOn(map, Khmer, places)).eql(startTileOn(map, Khmer, plain));
+    expect(startTileOn(map, Khmer2, places)).eql(
+      startTileOn(map, Khmer2, plain)
+    );
+    expect(startTileOn(map, Khmer3, places)).eql(
+      startTileOn(map, Khmer3, plain)
+    );
+  });
+
+  it("puts an override before an earlier place's search", (): void => {
+    const alone = new EarthStartPlaceRegistry(),
+      places = new EarthStartPlaceRegistry();
+
+    alone.register(new EarthStartPlace(Khmer, 13.4, 103.9));
+
+    const first = startTileOn(map, Khmer, alone)!;
+
+    places.register(
+      new EarthStartPlace(Khmer, 13.4, 103.9),
+      new EarthStartPlace(Khmer2, 0, 0, {
+        'staggered-iso/earth/50x80': first,
+      })
+    );
+
+    expect(startTileOn(map, Khmer2, places)).eql(first);
+    expect(startTileOn(map, Khmer, places)).not.eql(first);
   });
 
   it("keeps a tribe's own start, and takes an override", (): void => {
