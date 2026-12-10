@@ -50,13 +50,14 @@ const overrideOn = (map, place, others) => {
 };
 /**
  * The land nearest `place` on `map` (`lib/earthLocation`), not Glacier or a polar row, within 6 steps, at least 4 steps
- *  from every start in `others`, then 3, 2 or 1. At each spacing it prefers Grassland, Plains or a river with room
- *  around it (at least half the land within 2 steps), then Grassland, Plains or a river, then any land: nearest first,
+ *  from every start in `others`, then 3, 2 or 1. At each spacing it keeps to the land joined to the nearest land (not
+ *  across the sea) if it can, and there prefers Grassland, Plains or a river with room around it (at least half the
+ *  land within 2 steps), then Grassland, Plains or a river, then any of it; then any land: nearest first,
  *  then the shortest distance, then the grid's order. No random number is drawn. `null` when there's no land free
  *  within reach.
  */
 const searchOn = (map, place, others) => {
-    const topology = (0, topologies_1.createTopology)('staggered-iso', map.width, map.height), squares = (0, EarthMap_1.playedSquares)(map), square = (x, y) => squares[y * map.width + x], land = (x, y) => square(x, y).letter !== 'O', centre = (0, earthLocation_1.locateOnMap)(map, place.latitude(), place.longitude()), candidates = topology
+    const topology = (0, topologies_1.createTopology)('staggered-iso', map.width, map.height), squares = (0, EarthMap_1.playedSquares)(map), square = (x, y) => squares[y * map.width + x], land = (x, y) => !['O', 'I'].includes(square(x, y).letter), centre = (0, earthLocation_1.locateOnMap)(map, place.latitude(), place.longitude()), candidates = topology
         .area(centre.x, centre.y, exports.reach)
         .map(([x, y], index) => ({
         index,
@@ -75,9 +76,27 @@ const searchOn = (map, place, others) => {
             .area(x, y, 2)
             .filter(([ax, ay]) => topology.steps(x, y, ax, ay) <= 2);
         return (around.filter(([ax, ay]) => land(ax, ay)).length * 2 >= around.length);
-    }, preferences = [
-        (at) => good(at) && roomy(at),
-        good,
+    }, 
+    // The land joined to the nearest candidate, within reach: better land is only looked for there, not over the sea.
+    home = new Set(), queue = candidates.slice(0, 1).map(({ x, y }) => [x, y]);
+    queue.forEach(([x, y]) => home.add(`${x},${y}`));
+    while (queue.length > 0) {
+        const [x, y] = queue.shift();
+        topology.directions().forEach((direction) => {
+            const next = topology.neighbour(x, y, direction);
+            if (next !== null &&
+                !home.has(`${next[0]},${next[1]}`) &&
+                land(next[0], next[1]) &&
+                topology.steps(centre.x, centre.y, next[0], next[1]) <= exports.reach) {
+                home.add(`${next[0]},${next[1]}`);
+                queue.push(next);
+            }
+        });
+    }
+    const onHome = ({ x, y }) => home.has(`${x},${y}`), preferences = [
+        (at) => onHome(at) && good(at) && roomy(at),
+        (at) => onHome(at) && good(at),
+        onHome,
         () => true,
     ];
     for (const spacing of exports.spacings) {
