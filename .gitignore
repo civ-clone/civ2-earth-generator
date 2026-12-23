@@ -215,3 +215,7 @@ GitHub.sublime-settings
 
 # tools/locate: the real land, from civ1-earth-generator
 tools/locate/land.bin
+
+# pnpm's, local only: never committed (CI writes the workspace file)
+pnpm-workspace.yaml
+pnpm-lock.yaml
