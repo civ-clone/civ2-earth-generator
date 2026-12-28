@@ -17,7 +17,7 @@ export const reach = 6;
 export const spacings = [4, 3, 2, 1];
 
 /** The map's own start for `CivilizationType`: its own, or that of the tribe it extends. */
-const ownStart = (
+export const ownStart = (
   map: EarthMap,
   CivilizationType: typeof Civilization
 ): Coordinates | null => {
@@ -257,7 +257,10 @@ export const startTileOn = (
   return coordinates === undefined ? null : { ...coordinates };
 };
 
-/** Each civilization's start on `map`: the map's own tribes, then those that start by place (`startTileOn`). */
+/**
+ * Each start on `map` with whose it is: the map's own tribes', then those by place (`startTileOn`). A civilization that
+ *  extends a tribe isn't among them: it starts where the tribe does (`ownStart`).
+ */
 export const startsOn = (
   map: EarthMap,
   earthStartPlaces: EarthStartPlaceRegistry = earthStartPlaceRegistryInstance

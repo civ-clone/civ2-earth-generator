@@ -5,6 +5,11 @@ import Civilization from '@civ-clone/core-civilization/Civilization';
 export declare const reach = 6;
 /** How far from every other start a start by place is kept, in steps, if it can be: then less, but never on one. */
 export declare const spacings: number[];
+/** The map's own start for `CivilizationType`: its own, or that of the tribe it extends. */
+export declare const ownStart: (
+  map: EarthMap,
+  CivilizationType: typeof Civilization
+) => Coordinates | null;
 /**
  * Where `CivilizationType` starts on `map` (`Earth#map()`, the map a game is played on): the map's own start for it,
  *  or `null` when it has none. A civilization that extends one of Civilization II's tribes starts where that tribe does.
@@ -18,7 +23,10 @@ export declare const startTileOn: (
   CivilizationType: typeof Civilization,
   earthStartPlaces?: EarthStartPlaceRegistry
 ) => Coordinates | null;
-/** Each civilization's start on `map`: the map's own tribes, then those that start by place (`startTileOn`). */
+/**
+ * Each start on `map` with whose it is: the map's own tribes', then those by place (`startTileOn`). A civilization that
+ *  extends a tribe isn't among them: it starts where the tribe does (`ownStart`).
+ */
 export declare const startsOn: (
   map: EarthMap,
   earthStartPlaces?: EarthStartPlaceRegistry

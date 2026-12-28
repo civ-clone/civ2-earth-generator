@@ -24,7 +24,7 @@ const setUp = () => {
     places.register(
       new EarthStartPlace(Belgian, 50.85, 4.35),
       new EarthStartPlace(Maori, -37.7, 175.2),
-      // Out in the South Pacific, with no land in reach.
+      // Out in the South Pacific, with no land in reach on the normal map.
       new EarthStartPlace(Polar, -45, -130)
     );
     registerCivilizationAllowed([Belgian, Maori, Polar], rules, places);
@@ -92,7 +92,7 @@ describe('Who can play beside whom on the Earth', (): void => {
 
   it("leaves Civilization II's own tribes, and every other map, alone", (): void => {
     const { rules } = setUp(),
-      [small] = earthMaps;
+      [small, normal] = earthMaps;
 
     expect(civilizationAllowed(English, [French], on(small), rules)).to.equal(
       true
@@ -102,11 +102,41 @@ describe('Who can play beside whom on the Earth', (): void => {
         civilizationAllowed(
           CivilizationType,
           [English, French],
-          on(small, 'simple'),
+          on(normal, 'simple'),
           rules
         )
       ).to.equal(true)
     );
+  });
+
+  it('starts one that extends a tribe where the tribe does', (): void => {
+    const { places, rules } = setUp(),
+      [, normal] = earthMaps;
+
+    class Norman extends French {}
+
+    registerCivilizationAllowed([Norman], rules, places);
+
+    expect(civilizationAllowed(Norman, [], on(normal), rules)).to.equal(true);
+    expect(civilizationAllowed(Norman, [French], on(normal), rules)).to.equal(
+      false
+    );
+    expect(civilizationAllowed(French, [Norman], on(normal), rules)).to.equal(
+      false
+    );
+  });
+
+  it('finds the starts again once one place takes another’s', (): void => {
+    const { places, rules } = setUp(),
+      [, normal] = earthMaps;
+
+    class Dutch extends Civilization {}
+
+    registerCivilizationAllowed([Dutch], rules, places);
+    expect(civilizationAllowed(Dutch, [], on(normal), rules)).to.equal(false);
+    places.unregister(places.entries()[0]);
+    places.register(new EarthStartPlace(Dutch, 52.4, 4.9));
+    expect(civilizationAllowed(Dutch, [], on(normal), rules)).to.equal(true);
   });
 
   it('finds the starts again once another place is registered', (): void => {

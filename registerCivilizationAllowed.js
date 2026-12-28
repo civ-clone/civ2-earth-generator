@@ -29,33 +29,38 @@ exports.isEarthMap = isEarthMap;
  *  as every `CivilizationAllowed` rule has to agree, two add-ons' work together.
  */
 const registerCivilizationAllowed = (civilizations, ruleRegistry = RuleRegistry_1.instance, earthStartPlaceRegistry = EarthStartPlaceRegistry_1.instance) => {
-    // Finding every start searches the map around each place, so a map's are kept until another place is registered.
+    // Finding every start searches the map around each place, so a map's are kept until the places change.
     let found = null;
     const starts = (map) => {
-        const key = [
-            map.width,
-            map.height,
-            earthStartPlaceRegistry.entries().length,
-        ].join('x');
-        if (found === null || found.key !== key) {
+        const key = `${map.width}x${map.height}`, places = earthStartPlaceRegistry.entries();
+        if (found === null ||
+            found.key !== key ||
+            found.places.length !== places.length ||
+            found.places.some((place, index) => place !== places[index])) {
             found = {
                 key,
+                places: [...places],
                 starts: (0, startTiles_1.startsOn)((0, EarthMaps_1.getEarthMap)(map.width, map.height), earthStartPlaceRegistry),
             };
         }
         return found.starts;
     };
+    // One that extends one of Civilization II's tribes starts where that tribe does (`startTileOn`).
+    const startOf = (map, CivilizationType) => {
+        var _a;
+        return (_a = starts(map).get(CivilizationType)) !== null && _a !== void 0 ? _a : (0, startTiles_1.ownStart)((0, EarthMaps_1.getEarthMap)(map.width, map.height), CivilizationType);
+    };
     ruleRegistry.register(new CivilizationAllowed_1.default(new Criterion_1.default((CivilizationType, chosen, map) => (0, exports.isEarthMap)(map)), new Effect_1.default((CivilizationType, chosen, map) => {
-        const start = starts(map).get(CivilizationType), added = civilizations.includes(CivilizationType);
-        if (start === undefined) {
+        const start = startOf(map, CivilizationType), added = civilizations.includes(CivilizationType);
+        if (start === null) {
             return !added;
         }
         const { width, height } = (0, EarthMaps_1.getEarthMap)(map.width, map.height), topology = (0, topologies_1.createTopology)('staggered-iso', width, height);
         return !chosen.some((Other) => {
-            const other = starts(map).get(Other);
+            const other = startOf(map, Other);
             return (Other !== CivilizationType &&
                 (added || civilizations.includes(Other)) &&
-                other !== undefined &&
+                other !== null &&
                 topology.steps(start.x, start.y, other.x, other.y) <= exports.tooClose);
         });
     })));
