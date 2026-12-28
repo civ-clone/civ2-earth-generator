@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.startTilesOn = exports.startTileOn = exports.spacings = exports.reach = void 0;
+exports.startTilesOn = exports.startsOn = exports.startTileOn = exports.ownStart = exports.spacings = exports.reach = void 0;
 const EarthMap_1 = require("./EarthMap");
 const EarthStartPlace_1 = require("@civ-clone/core-world-generator/EarthStartPlace");
 const EarthStartPlaceRegistry_1 = require("@civ-clone/core-world-generator/EarthStartPlaceRegistry");
@@ -17,6 +17,7 @@ const ownStart = (map, CivilizationType) => {
         CivilizationType.prototype instanceof TribeType)) !== null && _a !== void 0 ? _a : [];
     return coordinates === undefined ? null : { ...coordinates };
 };
+exports.ownStart = ownStart;
 /** The places registered for civilizations the map has no start for, the last registered for each, in order. */
 const placesOn = (map, earthStartPlaces) => {
     const seen = new Set();
@@ -26,7 +27,7 @@ const placesOn = (map, earthStartPlaces) => {
         .filter((place) => {
         const CivilizationType = place.civilizationType();
         if (seen.has(CivilizationType) ||
-            ownStart(map, CivilizationType) !== null) {
+            (0, exports.ownStart)(map, CivilizationType) !== null) {
             return false;
         }
         seen.add(CivilizationType);
@@ -156,7 +157,7 @@ const startsByPlace = (map, earthStartPlaces) => {
  */
 const startTileOn = (map, CivilizationType, earthStartPlaces = EarthStartPlaceRegistry_1.instance) => {
     var _a;
-    const own = ownStart(map, CivilizationType);
+    const own = (0, exports.ownStart)(map, CivilizationType);
     if (own !== null) {
         // A copy: the map's own is every game's.
         return own;
@@ -165,6 +166,12 @@ const startTileOn = (map, CivilizationType, earthStartPlaces = EarthStartPlaceRe
     return coordinates === undefined ? null : { ...coordinates };
 };
 exports.startTileOn = startTileOn;
+/**
+ * Each start on `map` with whose it is: the map's own tribes', then those by place (`startTileOn`). A civilization that
+ *  extends a tribe isn't among them: it starts where the tribe does (`ownStart`).
+ */
+const startsOn = (map, earthStartPlaces = EarthStartPlaceRegistry_1.instance) => new Map([...map.startTiles, ...startsByPlace(map, earthStartPlaces)].map(([CivilizationType, { x, y }]) => [CivilizationType, { x, y }]));
+exports.startsOn = startsOn;
 /** Every start on `map`, whoever's: the map's own, then those by place (`startTileOn`). */
 const startTilesOn = (map, earthStartPlaces = EarthStartPlaceRegistry_1.instance) => [
     ...map.startTiles.map(([, coordinates]) => ({ ...coordinates })),

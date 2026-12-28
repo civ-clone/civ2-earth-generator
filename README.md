@@ -51,3 +51,8 @@ away, preferring Grassland, Plains or a river with room around it over nearer, p
 3 steps; and only then 2 or 1 step away, in the same order. Overrides are placed first, then the searches in the order
 the places were registered, so registering another place can move a later one. `startTilesOn(map)` includes those
 starts. Nothing random is drawn, and with no place registered both give exactly the map's own starts.
+
+With many places registered in one part of the world, some starts are nearer than that. `registerCivilizationAllowed`
+keeps two civilizations whose starts are 3 steps apart or less off the same Earth, where an add-on brought either
+(core-world-generator's `CivilizationAllowed`); one there's no room for can't play there at all. Nothing here registers
+it: each add-on's glue does, for its own civilizations.
