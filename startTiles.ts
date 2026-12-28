@@ -257,6 +257,17 @@ export const startTileOn = (
   return coordinates === undefined ? null : { ...coordinates };
 };
 
+/** Each civilization's start on `map`: the map's own tribes, then those that start by place (`startTileOn`). */
+export const startsOn = (
+  map: EarthMap,
+  earthStartPlaces: EarthStartPlaceRegistry = earthStartPlaceRegistryInstance
+): Map<typeof Civilization, Coordinates> =>
+  new Map(
+    [...map.startTiles, ...startsByPlace(map, earthStartPlaces)].map(
+      ([CivilizationType, { x, y }]) => [CivilizationType, { x, y }]
+    )
+  );
+
 /** Every start on `map`, whoever's: the map's own, then those by place (`startTileOn`). */
 export const startTilesOn = (
   map: EarthMap,

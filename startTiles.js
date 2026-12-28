@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.startTilesOn = exports.startTileOn = exports.spacings = exports.reach = void 0;
+exports.startTilesOn = exports.startsOn = exports.startTileOn = exports.spacings = exports.reach = void 0;
 const EarthMap_1 = require("./EarthMap");
 const EarthStartPlace_1 = require("@civ-clone/core-world-generator/EarthStartPlace");
 const EarthStartPlaceRegistry_1 = require("@civ-clone/core-world-generator/EarthStartPlaceRegistry");
@@ -165,6 +165,9 @@ const startTileOn = (map, CivilizationType, earthStartPlaces = EarthStartPlaceRe
     return coordinates === undefined ? null : { ...coordinates };
 };
 exports.startTileOn = startTileOn;
+/** Each civilization's start on `map`: the map's own tribes, then those that start by place (`startTileOn`). */
+const startsOn = (map, earthStartPlaces = EarthStartPlaceRegistry_1.instance) => new Map([...map.startTiles, ...startsByPlace(map, earthStartPlaces)].map(([CivilizationType, { x, y }]) => [CivilizationType, { x, y }]));
+exports.startsOn = startsOn;
 /** Every start on `map`, whoever's: the map's own, then those by place (`startTileOn`). */
 const startTilesOn = (map, earthStartPlaces = EarthStartPlaceRegistry_1.instance) => [
     ...map.startTiles.map(([, coordinates]) => ({ ...coordinates })),

@@ -18,6 +18,11 @@ export declare const startTileOn: (
   CivilizationType: typeof Civilization,
   earthStartPlaces?: EarthStartPlaceRegistry
 ) => Coordinates | null;
+/** Each civilization's start on `map`: the map's own tribes, then those that start by place (`startTileOn`). */
+export declare const startsOn: (
+  map: EarthMap,
+  earthStartPlaces?: EarthStartPlaceRegistry
+) => Map<typeof Civilization, Coordinates>;
 /** Every start on `map`, whoever's: the map's own, then those by place (`startTileOn`). */
 export declare const startTilesOn: (
   map: EarthMap,
